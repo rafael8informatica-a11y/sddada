@@ -1,0 +1,119 @@
+name: Build DFL 27 Career Vault (Android)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Compile Shizuku plugin and Android APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      GODOT_VERSION: 4.3.3
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Get source
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android platforms and tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;23.2.8568313" \
+            "cmake;3.10.2.4988404"
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Shizuku Android plugin AARs
+        working-directory: android/ShizukuBridge
+        run: gradle --no-daemon :plugin:assembleDebug :plugin:assembleRelease
+
+      - name: Put AARs into the Godot addon
+        run: |
+          mkdir -p addons/ShizukuBridge/bin/debug addons/ShizukuBridge/bin/release
+          cp android/ShizukuBridge/plugin/build/outputs/aar/plugin-debug.aar \
+            addons/ShizukuBridge/bin/debug/ShizukuBridge-debug.aar
+          cp android/ShizukuBridge/plugin/build/outputs/aar/plugin-release.aar \
+            addons/ShizukuBridge/bin/release/ShizukuBridge-release.aar
+
+      - name: Download Godot editor and matching export templates
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          curl -fL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot/editor.zip"
+          unzip -q "$RUNNER_TEMP/godot/editor.zip" -d "$RUNNER_TEMP/godot"
+          curl -fL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/godot/templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot/templates-unpacked"
+          unzip -q "$RUNNER_TEMP/godot/templates.tpz" -d "$RUNNER_TEMP/godot/templates-unpacked"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          if [ -d "$RUNNER_TEMP/godot/templates-unpacked/templates" ]; then
+            cp -a "$RUNNER_TEMP/godot/templates-unpacked/templates/." "$TEMPLATE_DIR/"
+          else
+            cp -a "$RUNNER_TEMP/godot/templates-unpacked/." "$TEMPLATE_DIR/"
+          fi
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot_v*-stable_linux.x86_64' | head -n 1)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+
+      - name: Configure Android signing and SDK paths for Godot
+        run: |
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "/usr/local/lib/android/sdk"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Import project and install Gradle Android template
+        run: |
+          "$GODOT_BIN" --headless --editor --path . --import
+          "$GODOT_BIN" --headless --editor --path . --install-android-build-template --quit
+
+      - name: Export debug APK
+        run: |
+          mkdir -p build
+          "$GODOT_BIN" --headless --path . --export-debug "Android" build/DFL27-CareerVault-debug.apk
+          test -s build/DFL27-CareerVault-debug.apk
+
+      - name: Upload APK and compiled AARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: DFL27-CareerVault-Android
+          path: |
+            build/DFL27-CareerVault-debug.apk
+            addons/ShizukuBridge/bin/debug/ShizukuBridge-debug.aar
+            addons/ShizukuBridge/bin/release/ShizukuBridge-release.aar
+          if-no-files-found: error
+          retention-days: 14
