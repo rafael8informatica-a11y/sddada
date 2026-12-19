@@ -1,0 +1,7 @@
+GitHub Actions workflow: .github/workflows/android-apk.yml
+Godot: 4.3.3 stable
+JDK: 17
+Gradle: 8.9
+Android compile/target SDK: 35
+Package ID: com.dfl27.careervault
+Output artifact: DFL27-CareerVault-Android
