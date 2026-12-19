@@ -533,13 +533,22 @@ func _restore_backup() -> void:
         return
     var restored := 0
     for name in reader.get_files():
-        if name.begins_with("/") or name.contains("..") or name.contains(":"):
+        # ZIP paths are untrusted: reject absolute paths, Windows separators,
+        # drive prefixes and any parent-directory component.
+        var normalized_name := name.replace("\\", "/")
+        var components := normalized_name.split("/", false)
+        var unsafe := normalized_name.is_empty() or normalized_name.begins_with("/")
+        unsafe = unsafe or normalized_name.contains(":") or name.begins_with("\\")
+        for component in components:
+            if component == ".." or component == ".":
+                unsafe = true
+                break
+        if unsafe or normalized_name.ends_with("/"):
             continue
-        var destination := selected_folder.path_join(name)
+        var destination := selected_folder.path_join(normalized_name)
         DirAccess.make_dir_recursive_absolute(destination.get_base_dir())
         var data := reader.read_file(name)
-        if data.is_empty():
-            continue
+        # Empty files are valid backup contents and must also be restored.
         var file := FileAccess.open(destination, FileAccess.WRITE)
         if file != null:
             file.store_buffer(data)
