@@ -12,7 +12,6 @@ android {
         minSdk 23
     }
 
-    // Mantém Java e Kotlin na mesma versão
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -24,7 +23,7 @@ android {
 }
 
 dependencies {
-    compileOnly 'org.godotengine:godot:4.3.3.stable'
+    compileOnly 'org.godotengine:godot:4.3.stable'
 
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
